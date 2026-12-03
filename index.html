@@ -1,0 +1,206 @@
+<!--
+  Digital Mood Ring
+  Concept and instructions by Adriana Fiume.
+
+  A full-screen, webcam hand-tracking art piece. A paper-like veil of halftone
+  dots covers the screen; your hand physically "cleans" it, revealing an abstract
+  aura painting underneath whose color and motion mirror the emotional energy of
+  your gestures (calm / tension / excitement / grounding).
+
+  Privacy: all hand tracking runs locally in the browser via MediaPipe.
+  No video ever leaves the device. Nothing is recorded or uploaded.
+
+  Run with a local static server (webcam needs localhost or HTTPS):
+    npx serve          or          python -m http.server
+-->
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="color-scheme" content="light" />
+  <title>Digital Mood Ring</title>
+  <meta name="description" content="Clean a paper veil with your hand and reveal an aura painting that mirrors your gestures' emotional energy. Concept by Adriana Fiume." />
+  <link rel="icon" href="data:," />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;0,600;1,400;1,500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- The painting: aura is painted directly on this canvas, veil composited on top -->
+  <canvas id="stage"></canvas>
+
+  <!-- Language switcher (IT / EN) visible on start screen and main canvas -->
+  <div id="langToggle" role="group" aria-label="Language / Lingua">
+    <button type="button" data-lang="it" aria-pressed="false">IT</button>
+    <span class="sep" aria-hidden="true">/</span>
+    <button type="button" data-lang="en" class="active" aria-pressed="true">EN</button>
+  </div>
+
+  <!-- Tiny, optional, mirrored webcam preview (top-right) -->
+  <video id="camera" playsinline muted autoplay></video>
+
+  <!-- ======================= START SCREEN ======================= -->
+  <div id="start">
+    <div class="orb" aria-hidden="true"></div>
+    <h1>Digital Mood Ring</h1>
+    <p class="sub">clean the veil of paper with your hand &mdash; the aura beneath mirrors your mood</p>
+    <button id="beginBtn" class="pill" type="button">Tap to begin</button>
+    <p class="privacy">Your camera stays on your device. Hand tracking runs locally in your browser &mdash; nothing is recorded or uploaded.</p>
+
+    <div id="startError" hidden>
+      <p id="errorMsg"></p>
+      <div class="errorActions">
+        <button id="retryBtn" class="pill small" type="button">Retry</button>
+        <button id="mouseModeBtn" class="pill small ghost" type="button" hidden>Continue with mouse</button>
+      </div>
+    </div>
+
+    <p class="credit">Concept by Adriana Fiume</p>
+  </div>
+
+  <!-- ======================= APP UI ======================= -->
+
+  <!-- Manual color override palette (right edge) -->
+  <div id="palette" title="Aura tint">
+    <button class="dot auto sel" data-color="" type="button" title="Auto — emotion-driven colors" aria-label="Auto colors"></button>
+    <button class="dot" data-color="#2F6FA3" type="button" title="Blue" style="--c:#2F6FA3" aria-label="Blue tint"></button>
+    <button class="dot" data-color="#D96BA0" type="button" title="Pink" style="--c:#D96BA0" aria-label="Pink tint"></button>
+    <button class="dot" data-color="#E8C24A" type="button" title="Yellow" style="--c:#E8C24A" aria-label="Yellow tint"></button>
+    <button class="dot" data-color="#E04A2A" type="button" title="Orange-red" style="--c:#E04A2A" aria-label="Orange-red tint"></button>
+    <button class="dot" data-color="#3B3835" type="button" title="Black / grey" style="--c:#3B3835" aria-label="Black tint"></button>
+  </div>
+
+  <!-- Small control buttons (bottom-right) -->
+  <div id="controls">
+    <button id="btnHelp" type="button" title="Gesture cheatsheet (?)" aria-label="Gesture cheatsheet" aria-expanded="false" aria-controls="cheatsheet">
+      <svg viewBox="0 0 24 24"><path d="M9.2 9a2.8 2.8 0 0 1 5.4 1c0 1.8-2.6 2.2-2.6 4"/><circle cx="12" cy="17.5" r="0.7" fill="currentColor"/></svg>
+    </button>
+    <button id="btnSkeleton" class="active" type="button" title="Toggle hand constellation (H)" aria-label="Toggle hand constellation">
+      <svg viewBox="0 0 24 24"><path d="M8.2 12.5V6.2a1.3 1.3 0 0 1 2.6 0v5.3M10.8 11.5V5.2a1.3 1.3 0 0 1 2.6 0v6.3M13.4 11.5V6.4a1.3 1.3 0 0 1 2.6 0v7.1M16 14v-2.6a1.3 1.3 0 0 1 2.6 0v4.8a5.4 5.4 0 0 1-5.4 5.4h-1.2a5.4 5.4 0 0 1-4.1-1.9l-3-3.7a1.4 1.4 0 0 1 2.1-1.9l1.2 1.2"/></svg>
+    </button>
+    <button id="btnVeilMode" type="button" title="Use camera instead of paper veil (V)" aria-label="Toggle camera veil">
+      <svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3.5"/></svg>
+    </button>
+    <button id="btnPreview" type="button" title="Toggle camera preview (P)" aria-label="Toggle camera preview">
+      <svg viewBox="0 0 24 24"><rect x="2.5" y="6" width="14" height="12" rx="2"/><path d="M16.5 10.5 21.5 8v8l-5-2.5"/></svg>
+    </button>
+    <button id="btnLabel" type="button" title="Toggle emotion label (L)" aria-label="Toggle emotion label">
+      <svg viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+    <button id="btnRegrow" type="button" title="Veil regrow speed ([ / ])" aria-label="Veil regrow speed">
+      <svg viewBox="0 0 24 24"><path d="M7 4h10M7 20h10M8 4c0 4 4 5.5 4 8s-4 4-4 8M16 4c0 4-4 5.5-4 8s4 4 4 8"/></svg>
+    </button>
+    <button id="btnReset" type="button" title="Re-cover the veil (R)" aria-label="Reset veil">
+      <svg viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 1 2.2 5.3"/><path d="M4.5 7.5V12h4.5"/></svg>
+    </button>
+    <button id="btnFullscreen" type="button" title="Fullscreen (F)" aria-label="Fullscreen">
+      <svg viewBox="0 0 24 24"><path d="M3.5 9V4.5H8M15.5 4.5H20V9M20 15v4.5h-4.5M8.5 19.5H4V15"/></svg>
+    </button>
+    <button id="btnSound" class="muted" type="button" title="Sound on/off (S)" aria-label="Toggle sound">
+      <svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z"/><path class="snd-on" d="M15.5 9a4.5 4.5 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/><path class="snd-off" d="M15.5 9.5l5 5m0-5-5 5"/></svg>
+    </button>
+  </div>
+
+  <!-- Openable archival-print Gesture Cheatsheet -->
+  <aside id="cheatsheet" hidden role="dialog" aria-label="Gesture guide">
+    <div class="cs-head">
+      <h2>Gesture Guide</h2>
+      <button id="btnCloseHelp" type="button" title="Close guide (Esc)" aria-label="Close gesture guide">&times;</button>
+    </div>
+
+    <ul class="cs-list">
+      <li class="cs-item" data-emotion="calm">
+        <span class="cs-swatch" style="--sw:#4FB3BF"></span>
+        <svg class="cs-icon" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M10 14V7.5a1.2 1.2 0 0 1 2.4 0V13M12.4 13V6.3a1.2 1.2 0 0 1 2.4 0V13M14.8 13V7.3a1.2 1.2 0 0 1 2.4 0V14M17.2 14.5V9.8a1.2 1.2 0 0 1 2.4 0v6.2a5.5 5.5 0 0 1-5.5 5.5h-1.2a5.4 5.4 0 0 1-4.1-1.9l-2.6-3.1a1.3 1.3 0 0 1 1.9-1.8l1.9 1.6"/>
+        </svg>
+        <div class="cs-copy">
+          <strong>Calm <em>&mdash; slow, open hand</em></strong>
+          <span>Deep blues &amp; teals, slow breathing waves</span>
+        </div>
+      </li>
+
+      <li class="cs-item" data-emotion="tension">
+        <span class="cs-swatch" style="--sw:#E63B1F"></span>
+        <svg class="cs-icon" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M9 13.5V11a1.5 1.5 0 0 1 3 0v2M12 12.5V10a1.5 1.5 0 0 1 3 0v2.5M15 12.5v-2a1.5 1.5 0 0 1 3 0v2.5M18 13v-1.3a1.4 1.4 0 0 1 2.8 0v4.8a5.8 5.8 0 0 1-5.8 5.8h-1.4a5.6 5.6 0 0 1-5.6-5.6v-2.2a2 2 0 0 1 2-2h3"/>
+          <path d="M9 15.5h8.2"/>
+        </svg>
+        <div class="cs-copy">
+          <strong>Tension <em>&mdash; clenched fist</em></strong>
+          <span>Crimson &amp; orange, sharp spiky pulse</span>
+        </div>
+      </li>
+
+      <li class="cs-item" data-emotion="anxiety">
+        <span class="cs-swatch" style="--sw:linear-gradient(135deg,#E6209A,#00E0F5,#FFE22E)"></span>
+        <svg class="cs-icon" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M5 10l4-3 3 5 4-4 3 4 4-3"/>
+          <path d="M6 19l4-3 3 4 4-4 4 3"/>
+          <circle cx="14" cy="14" r="1.4" fill="currentColor"/>
+        </svg>
+        <div class="cs-copy">
+          <strong>Excitement <em>&mdash; fast, erratic wave</em></strong>
+          <span>Vivid cycling hues, sparks &amp; ripples</span>
+        </div>
+      </li>
+
+      <li class="cs-item" data-emotion="grounding">
+        <span class="cs-swatch" style="--sw:#F59E0B"></span>
+        <svg class="cs-icon" viewBox="0 0 28 28" aria-hidden="true">
+          <path d="M5.5 13.5c0 4.8 3.2 7.8 8.5 7.8s8.5-3 8.5-7.8"/>
+          <path d="M8.5 14c1.2 2.4 3.1 3.7 5.5 3.7s4.3-1.3 5.5-3.7"/>
+          <circle cx="14" cy="10.2" r="2.2"/>
+        </svg>
+        <div class="cs-copy">
+          <strong>Grounding <em>&mdash; still, cupped hands</em></strong>
+          <span>Warm amber glow &amp; floating dust (1 curled hand works too)</span>
+        </div>
+      </li>
+    </ul>
+
+    <div class="cs-foot">
+      <div><strong>Brush size:</strong> move hand closer or farther from camera</div>
+      <div><strong>Shortcuts:</strong> <kbd>V</kbd> camera veil &middot; <kbd>H</kbd> hand skeleton &middot; <kbd>1–4</kbd> moods &middot; <kbd>R</kbd> reset &middot; <kbd>D</kbd> debug</div>
+      <div><strong>Mouse:</strong> move &middot; hold click = fist &middot; double-click = cupped &middot; wheel = size</div>
+    </div>
+  </aside>
+
+  <!-- Minimal paper popover for veil regrow speed -->
+  <div id="regrowPopover" hidden>
+    <label for="regrowRange">
+      <span id="regrowLabel">Veil regrow</span>
+      <em id="regrowValue">10s</em>
+    </label>
+    <input id="regrowRange" type="range" min="4" max="24" step="1" value="10" />
+  </div>
+
+  <!-- Current emotion label (bottom center, two overlapping spans for smooth cross-fade) -->
+  <div id="emotionLabel" aria-live="polite">
+    <span class="em-slot active">calm</span>
+    <span class="em-slot"></span>
+  </div>
+
+  <!-- "Show your hand" hint -->
+  <div id="hint">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M8.2 12.5V5.7a1.4 1.4 0 0 1 2.8 0v5.8"/>
+      <path d="M11 11.5V4.9a1.4 1.4 0 0 1 2.8 0v6.6"/>
+      <path d="M13.8 11.5V6.2a1.4 1.4 0 0 1 2.8 0v7.8"/>
+      <path d="M16.6 14v-3a1.4 1.4 0 0 1 2.8 0v5.7a5.8 5.8 0 0 1-5.8 5.8h-1.4a5.8 5.8 0 0 1-4.4-2l-3.4-4.2a1.55 1.55 0 0 1 2.3-2.1l1.5 1.5"/>
+    </svg>
+    <span>Show your hand to the camera</span>
+  </div>
+
+  <!-- Discreet footer credit on the main canvas -->
+  <div id="footer">Concept by Adriana Fiume</div>
+
+  <!-- Debug overlay (D) -->
+  <pre id="debug" hidden></pre>
+
+  <script type="module" src="main.js"></script>
+</body>
+</html>
